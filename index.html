@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>재결정 (질산 칼륨과 염화 나트륨)</title>
+  
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel" data-type="module">
+    const { useState, useEffect, useRef, useMemo } = React;
+
+    const globalStyles = `
+      body { font-family: 'Pretendard', 'Malgun Gothic', sans-serif; background-color: #cbd5e1; margin: 0; padding: 0; touch-action: none; overflow: hidden; }
+      .no-select { user-select: none; -webkit-user-select: none; }
+      
+      @keyframes fadeInUp {
+        from { opacity: 0; transform: translateY(10px) scale(0.98); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      .animate-fade-in-up { animation: fadeInUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+      
+      @keyframes stirAnimation {
+        0% { transform: rotate(-5deg) translateX(0); }
+        50% { transform: rotate(5deg) translateX(20px); }
+        100% { transform: rotate(-5deg) translateX(0); }
+      }
+      .stirring { animation: stirAnimation 0.5s linear infinite; transform-origin: top center; }
+
+      @keyframes flowArc {
+        to { stroke-dashoffset: -20; }
+      }
+      .animate-flow { stroke-dasharray: 8 4; animation: flowArc 0.5s linear infinite; }
+    `;
+
+    const ALL_QUESTIONS = [
+      { q: "온도에 따른 용해도 차이를 이용하여 혼합물을 분리하는 방법을 재결정이라고 한다.", a: "O", exp: "온도에 따른 용해도 변화가 큰 물질을 높은 온도의 용매에 녹인 후 냉각하여 순수한 결정을 얻는 방법입니다." },
+      { q: "질산 칼륨은 온도에 따른 용해도 변화가 큰 물질이다.", a: "O", exp: "질산 칼륨은 온도가 높아지면 용해도가 급격히 커지고, 낮아지면 크게 감소합니다." },
+      { q: "염화 나트륨은 온도가 높아지면 용해도가 급격하게 증가한다.", a: "X", exp: "염화 나트륨(소금)은 온도에 따른 용해도 변화가 거의 없는 대표적인 물질입니다." },
+      { q: "불순물이 섞인 질산 칼륨을 높은 온도의 물에 녹인 후 냉각하면, 순수한 질산 칼륨 결정을 얻을 수 있다.", a: "O", exp: "온도를 낮추면 용해도가 크게 감소하는 질산 칼륨만 결정으로 석출됩니다." },
+      { q: "용해도 곡선에서 기울기가 가파를수록 온도에 따른 용해도 변화가 작다.", a: "X", exp: "기울기가 가파를수록 온도 변화에 따른 용해도의 변화가 크다는 것을 의미합니다." },
+      { q: "거름종이를 통과하여 아래 비커로 떨어지는 용액을 여과액이라고 한다.", a: "O", exp: "결정은 거름종이에 남고, 녹아있는 용매와 용질은 거름종이를 통과해 여과액이 됩니다." },
+      { q: "질산 칼륨과 염화 나트륨 혼합물을 뜨거운 물에 녹인 후 냉각하면, 염화 나트륨이 먼저 석출된다.", a: "X", exp: "온도에 따른 용해도 감소폭이 큰 질산 칼륨이 먼저 결정으로 석출됩니다." },
+      { q: "어떤 온도에서 용매 100g에 최대로 녹을 수 있는 용질의 g수를 용해도라고 한다.", a: "O", exp: "용해도의 정확한 과학적 정의입니다." },
+      { q: "혼합물을 가열하여 녹일 때는 유리막대로 저어주면 용해 속도가 빨라진다.", a: "O", exp: "저어주면 용질과 용매가 만나는 면적이 넓어져 더 빨리 녹습니다." },
+      { q: "냉각시켜 석출된 결정은 거름 장치를 이용하여 액체와 분리할 수 있다.", a: "O", exp: "고체 결정과 액체(여과액)를 분리할 때는 깔때기와 거름종이를 이용한 여과가 적합합니다." }
+    ];
+
+    const SOLUBILITY_DATA = {
+      potassium: [
+        {t:0, s:13.3}, {t:10, s:20.9}, {t:20, s:31.6}, {t:30, s:45.8},
+        {t:40, s:63.9}, {t:50, s:85.5}, {t:60, s:110.0}, {t:70, s:138.0},
+        {t:80, s:169.0}, {t:90, s:202.0}, {t:100, s:246.0}
+      ],
+      sodium: [
+        {t:0, s:35.7}, {t:10, s:35.8}, {t:20, s:36.0}, {t:30, s:36.3},
+        {t:40, s:36.6}, {t:50, s:37.0}, {t:60, s:37.3}, {t:70, s:37.8},
+        {t:80, s:38.4}, {t:90, s:39.0}, {t:100, s:39.8}
+      ]
+    };
+
+    const getSolubility = (temp, type) => {
+      const data = SOLUBILITY_DATA[type];
+      for (let i = 0; i < data.length - 1; i++) {
+        if (temp >= data[i].t && temp <= data[i+1].t) {
+          const ratio = (temp - data[i].t) / (data[i+1].t - data[i].t);
+          return data[i].s + ratio * (data[i+1].s - data[i].s);
+        }
+      }
+      return data[data.length-1].s;
+    };
+
+    // 동적으로 Chart.js 로드 및 차트 렌더링
+    const SolubilityChart = ({ temp, kAdded, nAdded, isFaded }) => {
+      const canvasRef = useRef(null);
+      const chartInstance = useRef(null);
+      const [chartLoaded, setChartLoaded] = useState(false);
+
+      useEffect(() => {
+        let isMounted = true;
+        const loadDependencies = async () => {
+          const loadScript = (src) => new Promise((resolve) => {
+            if (document.querySelector(`script[src="${src}"]`)) {
+              resolve(); return;
+            }
+            const script = document.createElement('script');
+            script.src = src;
+            script.onload = resolve;
+            document.head.appendChild(script);
+          });
+
+          await loadScript('https://cdn.jsdelivr.net/npm/chart.js');
+          await loadScript('https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js');
+          
+          if (isMounted) setChartLoaded(true);
+        };
+        loadDependencies();
+        return () => { isMounted = false; };
+      }, []);
+
+      useEffect(() => {
+        if (!chartLoaded || !canvasRef.current) return;
+        const ctx = canvasRef.current.getContext('2d');
+        
+        if (chartInstance.current) {
+          chartInstance.current.destroy();
+        }
+
+        chartInstance.current = new window.Chart(ctx, {
+          type: 'scatter',
+          data: {
+            datasets: [
+              { label: '질산 칼륨', data: SOLUBILITY_DATA.potassium.map(d => ({x: d.t, y: d.s})), borderColor: '#5b9bd5', borderWidth: 3.5, showLine: true, tension: 0.4, pointRadius: 0, pointHoverRadius: 6, pointBackgroundColor: '#5b9bd5' },
+              { label: '염화 나트륨', data: SOLUBILITY_DATA.sodium.map(d => ({x: d.t, y: d.s})), borderColor: '#70ad47', borderWidth: 3.5, showLine: true, tension: 0.4, pointRadius: 0, pointHoverRadius: 6, pointBackgroundColor: '#70ad47' }
+            ]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false, animation: false, layout: { padding: { top: 15, right: 25, bottom: 5, left: 5 } },
+            scales: {
+              x: { type: 'linear', min: 0, max: 100, border: { display: true, color: '#333', width: 2 }, grid: { color: '#999', borderDash: [4, 4], drawTicks: false }, ticks: { stepSize: 20, font: { size: 10 }, color: '#333', padding: 4 }, title: { display: true, text: '온도(℃)', align: 'end', font: { size: 12, weight: 'bold' }, color: '#333' } },
+              y: { min: 0, max: 250, border: { display: true, color: '#333', width: 2 }, grid: { color: '#999', borderDash: [4, 4], drawTicks: false }, ticks: { stepSize: 50, font: { size: 10 }, color: '#333', padding: 4 }, title: { display: true, text: '용질량(g/물 100g)', align: 'end', font: { size: 12, weight: 'bold' }, color: '#333', padding: { bottom: 5 } } }
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: { backgroundColor: 'rgba(255, 255, 255, 0.9)', titleColor: '#333', bodyColor: '#333', borderColor: '#ccc', borderWidth: 1, callbacks: { label: (context) => context.dataset.label + ': ' + context.parsed.y.toFixed(1) + ' g' } },
+              annotation: {
+                annotations: {
+                  label1: { type: 'label', xValue: 65, yValue: 130, content: ['질산 칼륨'], font: { size: 11, weight: 'bold' }, color: '#333', backgroundColor: 'rgba(226, 235, 245, 0.8)' },
+                  label2: { type: 'label', xValue: 80, yValue: 20, content: ['염화 나트륨'], font: { size: 11, weight: 'bold' }, color: '#333', backgroundColor: 'rgba(226, 235, 245, 0.8)' },
+                  tempLine: { type: 'line', xMin: temp, xMax: temp, borderColor: 'rgba(239, 68, 68, 0.6)', borderWidth: 2, borderDash: [4, 4] },
+                  tempPointK: { type: 'point', xValue: temp, yValue: kAdded, backgroundColor: '#5b9bd5', radius: 6, borderColor: '#fff', borderWidth: 2 },
+                  tempPointN: { type: 'point', xValue: temp, yValue: nAdded, backgroundColor: '#70ad47', radius: 6, borderColor: '#fff', borderWidth: 2 }
+                }
+              }
+            }
+          }
+        });
+        return () => { if (chartInstance.current) chartInstance.current.destroy(); };
+      }, [chartLoaded]); 
+
+      useEffect(() => {
+        if (chartInstance.current && chartLoaded) {
+          const ann = chartInstance.current.options.plugins.annotation.annotations;
+          ann.tempLine.xMin = temp; ann.tempLine.xMax = temp;
+          ann.tempPointK.xValue = temp; ann.tempPointK.yValue = kAdded;
+          ann.tempPointN.xValue = temp; ann.tempPointN.yValue = nAdded;
+          chartInstance.current.update('none'); 
+        }
+      }, [temp, kAdded, nAdded, chartLoaded]);
+
+      const opacityClass = isFaded ? 'opacity-15 pointer-events-none' : 'opacity-100 pointer-events-none';
+
+      return (
+        <div className={`absolute top-2 sm:top-4 left-1/2 transform -translate-x-1/2 bg-[#e2ebf5]/95 p-2 sm:p-3 rounded-xl shadow-xl border-2 border-gray-300 w-[95%] max-w-[400px] h-[200px] sm:h-[260px] z-20 backdrop-blur-md transition-opacity duration-300 ${opacityClass}`}>
+          <canvas ref={canvasRef}></canvas>
+        </div>
+      );
+    }
+
+    function App() {
+      const initialTemp = 80.0;
+      const [temp, setTemp] = useState(initialTemp);
+      const [bathTemp, setBathTemp] = useState(10.0);
+      
+      const potassiumParticles = useMemo(() => Array.from({length: 200}).map(() => ({
+        x: 10 + Math.random() * 50, y: 110 + Math.random() * 4, r: 1 + Math.random() * 1.5
+      })), []);
+      const sodiumParticles = useMemo(() => Array.from({length: 200}).map(() => ({
+        x: 10 + Math.random() * 50, y: 110 + Math.random() * 4, r: 1 + Math.random() * 1.5
+      })), []);
+      
+      const [beaker, setBeaker] = useState({ 
+        x: 150, y: 340, rot: 0, 
+        kAdded: 0, kDissolved: 0,
+        nAdded: 0, nDissolved: 0
+      });
+      
+      const [filtrate, setFiltrate] = useState({ amount: 0, kDissolved: 0, nDissolved: 0 });
+      const [filterPaper, setFilterPaper] = useState({ kSolid: 0, nSolid: 0 });
+
+      const [dragState, setDragState] = useState({ item: null, offsetX: 0, offsetY: 0, x: 0, y: 0 });
+      const [dropZone, setDropZone] = useState(null); 
+      const [isStirring, setIsStirring] = useState(false);
+      const [isCooling, setIsCooling] = useState(false);
+      const [isPouring, setIsPouring] = useState(false);
+      const [isFiltered, setIsFiltered] = useState(false);
+      
+      const [showGraph, setShowGraph] = useState(true);
+      const [modal, setModal] = useState({ isOpen: true, type: 'instructions', message: '' });
+      const [quizState, setQuizState] = useState({ active: false, questions: [], currentIndex: 0, score: 0, showExplanation: false, lastAnsweredCorrect: false });
+      const [showSubmitForm, setShowSubmitForm] = useState(false);
+      const [showTeacherGuide, setShowTeacherGuide] = useState(false); 
+      const [studentName, setStudentName] = useState('');
+      const [reflection, setReflection] = useState('');
+      const [isSubmitting, setIsSubmitting] = useState(false);
+      // 선생님이 입력하신 URL 유지
+      const [sheetUrl, setSheetUrl] = useState('https://script.google.com/macros/s/AKfycbxAeHG7Au4RjjNS9XGPXyLfutJlFuki6Yjcb5tmPAFTu_SQB-Ws0-C_rJ6Fnizh068/exec'); 
+
+      const svgRef = useRef(null);
+      const hasNotifiedCoolingRef = useRef(false);
+
+      const stateRef = useRef({ temp, bathTemp, beaker, isStirring, isCooling, isPouring });
+      useEffect(() => {
+        stateRef.current = { temp, bathTemp, beaker, isStirring, isCooling, isPouring };
+      }, [temp, bathTemp, beaker, isStirring, isCooling, isPouring]);
+
+      useEffect(() => {
+        const interval = setInterval(() => {
+          const s = stateRef.current;
+          let newTemp = s.temp;
+          let newBeaker = { ...s.beaker };
+          let stateChanged = false;
+
+          if (s.isCooling) {
+            if (Math.abs(newTemp - s.bathTemp) > 0.1) {
+              newTemp += (s.bathTemp - newTemp) * 0.008; 
+              stateChanged = true;
+            } else if (newTemp !== s.bathTemp) {
+              newTemp = s.bathTemp;
+              stateChanged = true;
+            }
+
+            if (Math.abs(newTemp - s.bathTemp) <= 0.1 && !hasNotifiedCoolingRef.current) {
+              hasNotifiedCoolingRef.current = true;
+              setModal({ isOpen: true, type: 'coolingComplete' });
+            }
+          }
+
+          const maxPotassium = getSolubility(newTemp, 'potassium');
+          const maxSodium = getSolubility(newTemp, 'sodium');
+
+          if (s.isStirring) {
+            if (newBeaker.kDissolved < newBeaker.kAdded && newBeaker.kDissolved < maxPotassium) {
+              newBeaker.kDissolved = Math.min(newBeaker.kDissolved + 1.5, newBeaker.kAdded, maxPotassium);
+              stateChanged = true;
+            }
+            if (newBeaker.nDissolved < newBeaker.nAdded && newBeaker.nDissolved < maxSodium) {
+              newBeaker.nDissolved = Math.min(newBeaker.nDissolved + 1.5, newBeaker.nAdded, maxSodium);
+              stateChanged = true;
+            }
+          }
+
+          if (newBeaker.kDissolved > maxPotassium) {
+            newBeaker.kDissolved = maxPotassium;
+            stateChanged = true;
+          }
+          if (newBeaker.nDissolved > maxSodium) {
+            newBeaker.nDissolved = maxSodium;
+            stateChanged = true;
+          }
+
+          if (s.isPouring) {
+            setBeaker(prev => {
+              const pourSpeed = 2; 
+              const ratio = pourSpeed / 100; 
+              
+              if (prev.kDissolved > 0 || prev.nDissolved > 0 || prev.kAdded > prev.kDissolved || prev.nAdded > prev.nDissolved) {
+                const kTransfer = prev.kDissolved * ratio;
+                const nTransfer = prev.nDissolved * ratio;
+                
+                const kSolidAmt = prev.kAdded - prev.kDissolved;
+                const nSolidAmt = prev.nAdded - prev.nDissolved;
+                const kSolidTransfer = kSolidAmt * ratio * 2; 
+                const nSolidTransfer = nSolidAmt * ratio * 2;
+
+                setFiltrate(f => ({
+                  amount: Math.min(f.amount + pourSpeed, 100),
+                  kDissolved: f.kDissolved + kTransfer,
+                  nDissolved: f.nDissolved + nTransfer
+                }));
+
+                setFilterPaper(fp => ({
+                  kSolid: fp.kSolid + kSolidTransfer,
+                  nSolid: fp.nSolid + nSolidTransfer
+                }));
+
+                const nextKAdded = Math.max(0, prev.kAdded - kTransfer - kSolidTransfer);
+                const nextKDissolved = Math.max(0, prev.kDissolved - kTransfer);
+                const nextNAdded = Math.max(0, prev.nAdded - nTransfer - nSolidTransfer);
+                const nextNDissolved = Math.max(0, prev.nDissolved - nTransfer);
+
+                if (nextKAdded <= 0.2 && nextNAdded <= 0.2 && !isFiltered) {
+                  setIsPouring(false);
+                  setIsFiltered(true);
+                  setTimeout(() => setModal({ isOpen: true, type: 'result' }), 500);
+                  return { ...prev, kAdded: 0, kDissolved: 0, nAdded: 0, nDissolved: 0, rot: 0, x: 150, y: 340 };
+                }
+
+                return { ...prev, kAdded: nextKAdded, kDissolved: nextKDissolved, nAdded: nextNAdded, nDissolved: nextNDissolved };
+              }
+              return prev;
+            });
+            stateChanged = false; 
+          }
+
+          if (stateChanged) {
+            setTemp(Math.max(0, newTemp));
+            setBeaker(newBeaker);
+          }
+
+        }, 30);
+        return () => clearInterval(interval);
+      }, [isFiltered]);
+
+      const addReagent = (type, amount) => {
+        if (isPouring || isFiltered) return;
+        setBeaker(prev => ({
+          ...prev,
+          kAdded: type === 'potassium' ? prev.kAdded + amount : prev.kAdded,
+          nAdded: type === 'sodium' ? prev.nAdded + amount : prev.nAdded
+        }));
+      };
+
+      const handleStirClick = () => {
+        if (isPouring || isFiltered) return;
+        setIsStirring(true);
+        setTimeout(() => setIsStirring(false), 2000);
+      };
+
+      const getSVGCoords = (e) => {
+        if (!svgRef.current) return { x: 0, y: 0 };
+        const svg = svgRef.current;
+        const pt = svg.createSVGPoint();
+        pt.x = e.clientX || (e.touches && e.touches[0].clientX);
+        pt.y = e.clientY || (e.touches && e.touches[0].clientY);
+        return pt.matrixTransform(svg.getScreenCTM().inverse());
+      };
+
+      const handlePointerDown = (e, item) => {
+        if (isPouring || isFiltered) return; 
+        e.preventDefault();
+        e.stopPropagation();
+        e.target.setPointerCapture(e.pointerId);
+        
+        const coords = getSVGCoords(e);
+        let currentX = 0, currentY = 0;
+        
+        if (item === 'beaker') { currentX = beaker.x; currentY = beaker.y; }
+        else if (item === 'bottleK') { currentX = 90; currentY = 220; }
+        else if (item === 'bottleN') { currentX = 90; currentY = 340; }
+
+        setDragState({ item, x: currentX, y: currentY, offsetX: coords.x - currentX, offsetY: coords.y - currentY });
+        
+        if (item === 'beaker') setIsCooling(false);
+      };
+
+      const handlePointerMove = (e) => {
+        if (!dragState.item) return;
+        const coords = getSVGCoords(e);
+        const newX = coords.x - dragState.offsetX;
+        const newY = coords.y - dragState.offsetY;
+
+        setDragState(prev => ({ ...prev, x: newX, y: newY }));
+
+        let zone = null;
+        if (dragState.item === 'beaker') {
+          setBeaker(prev => ({ ...prev, x: newX, y: newY }));
+          if (newX > 550 && newX < 850 && newY > 50 && newY < 300) zone = 'funnel';
+          else if (newX > 300 && newX < 600 && newY > 200 && newY < 450) zone = 'bath';
+        } else if (['bottleK', 'bottleN'].includes(dragState.item)) {
+          if (Math.abs(newX - (beaker.x + 40)) < 60 && Math.abs(newY - (beaker.y - 20)) < 80) zone = 'beaker';
+        }
+        setDropZone(zone);
+      };
+
+      const handlePointerUp = (e) => {
+        if (!dragState.item) return;
+        e.target.releasePointerCapture(e.pointerId);
+
+        const cx = dragState.x;
+        const cy = dragState.y;
+        const { item } = dragState;
+
+        if (item === 'bottleK') {
+          if (dropZone === 'beaker') addReagent('potassium', 1);
+        } 
+        else if (item === 'bottleN') {
+          if (dropZone === 'beaker') addReagent('sodium', 1);
+        } 
+        else if (item === 'beaker') {
+          if (dropZone === 'bath') {
+            setBeaker(prev => ({ ...prev, x: 410, y: 340 })); 
+            setIsCooling(true);
+            hasNotifiedCoolingRef.current = false;
+          } else if (dropZone === 'funnel') {
+            setBeaker(prev => ({ ...prev, x: 600, y: 100, rot: 110 })); 
+            setIsPouring(true);
+          } else {
+            setBeaker(prev => ({ ...prev, x: 150, y: 340 })); 
+          }
+        }
+
+        setDragState({ item: null, x: 0, y: 0, offsetX: 0, offsetY: 0 });
+        setDropZone(null); 
+      };
+
+      const resetSimulation = () => {
+        setTemp(initialTemp);
+        setBathTemp(10.0);
+        setBeaker({ x: 150, y: 340, rot: 0, kAdded: 0, kDissolved: 0, nAdded: 0, nDissolved: 0 }); 
+        setFiltrate({ amount: 0, kDissolved: 0, nDissolved: 0 });
+        setFilterPaper({ kSolid: 0, nSolid: 0 });
+        setIsStirring(false); setIsCooling(false); setIsPouring(false); setIsFiltered(false);
+        hasNotifiedCoolingRef.current = false;
+        setModal({ isOpen: false, type: '', message: '' });
+      };
+
+      const startQuiz = () => {
+        const shuffled = [...ALL_QUESTIONS].sort(() => 0.5 - Math.random()).slice(0, 3);
+        setQuizState({ active: true, questions: shuffled, currentIndex: 0, score: 0, showExplanation: false, lastAnsweredCorrect: false });
+        setModal({ isOpen: false, type: '', message: '' });
+      };
+
+      const handleQuizAnswer = (answer) => {
+        const isCorrect = quizState.questions[quizState.currentIndex].a === answer;
+        const newScore = quizState.score + (isCorrect ? 1 : 0);
+        setQuizState(prev => ({ ...prev, score: newScore, showExplanation: true, lastAnsweredCorrect: isCorrect }));
+      };
+
+      const handleNextQuestion = () => {
+        if (quizState.currentIndex < 2) {
+          setQuizState(prev => ({ ...prev, currentIndex: prev.currentIndex + 1, showExplanation: false }));
+        } else {
+          setQuizState(prev => ({ ...prev, active: false, showExplanation: false }));
+          setModal({ isOpen: true, type: 'quizComplete' });
+        }
+      };
+      
+      const handleSubmitResults = async () => {
+        if (!studentName.trim()) { 
+          setModal({ isOpen: true, type: 'alert', message: "학번과 이름을 입력해주세요.\n(예: 2101 홍길동)" });
+          return; 
+        }
+        if (!reflection.trim()) { 
+          setModal({ isOpen: true, type: 'alert', message: "실험을 통해 알게 된 점\n을 작성해주세요." });
+          return; 
+        }
+        if (!sheetUrl) { 
+          setModal({ isOpen: true, type: 'alert', message: "연동할 구글 시트 URL이 없습니다.\n교사용 가이드를 확인해주세요." });
+          return; 
+        }
+
+        const payload = {
+          studentName,
+          kSolid: filterPaper.kSolid.toFixed(1),
+          nSolid: filterPaper.nSolid.toFixed(1),
+          kFiltrate: filtrate.kDissolved.toFixed(1),
+          nFiltrate: filtrate.nDissolved.toFixed(1),
+          quizScore: quizState.score,
+          reflection
+        };
+
+        setIsSubmitting(true);
+        try {
+          await fetch(sheetUrl, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+          setShowSubmitForm(false);
+          setModal({ isOpen: true, type: 'success', message: "결과가 성공적으로 제출되었습니다!" });
+        } catch (e) {
+          setModal({ isOpen: true, type: 'alert', message: "제출 중 오류가 발생했습니다.\nURL을 확인해주세요." });
+        } finally {
+          setIsSubmitting(false);
+        }
+      }
+
+      const kSolidAmount = beaker.kAdded - beaker.kDissolved;
+      const nSolidAmount = beaker.nAdded - beaker.nDissolved;
+      const totalSolid = kSolidAmount + nSolidAmount;
+      const waterColor = "rgba(186, 230, 253, 0.5)"; 
+      
+      const bathColor = bathTemp < 30 ? "rgba(147,197,253,0.3)" : bathTemp < 70 ? "rgba(167,243,208,0.3)" : "rgba(252,165,165,0.3)";
+      const bathStroke = bathTemp < 30 ? "#60a5fa" : bathTemp < 70 ? "#34d399" : "#f87171";
+
+      return (
+        <>
+          <style dangerouslySetInnerHTML={{ __html: globalStyles }} />
+          <div className="min-h-screen flex flex-col items-center py-4 md:py-6 no-select relative bg-slate-200">
+            
+            {/* 상단 UI */}
+            <div className="w-full max-w-[900px] flex flex-col md:flex-row justify-between items-stretch md:items-start gap-4 mb-2 px-3 md:px-4 z-10">
+              
+              <div className="w-full md:w-auto flex flex-col gap-2">
+                <h1 className="text-lg md:text-xl font-extrabold text-gray-800 tracking-tight text-center md:text-left">재결정 (질산 칼륨과 염화 나트륨)</h1>
+                
+                <div className="text-base md:text-lg font-bold text-gray-800 flex flex-wrap items-center justify-center md:justify-start gap-2 mb-1">
+                  <span className="text-xl md:text-2xl">🌡️</span> 비커 온도: <span className={temp < 30 ? "text-blue-600" : "text-red-600"}>{temp.toFixed(1)}°C</span>
+                  <button 
+                    onClick={handleStirClick} 
+                    disabled={isStirring || isPouring || isFiltered}
+                    className={`ml-2 md:ml-4 px-3 md:px-4 py-1 md:py-1.5 rounded-lg text-sm md:text-base font-bold shadow-md flex items-center gap-1 md:gap-2 transition-transform ${isStirring || isPouring || isFiltered ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : ((beaker.kAdded > beaker.kDissolved || beaker.nAdded > beaker.nDissolved) && temp > 10 ? 'bg-amber-400 border-2 border-amber-500 text-white hover:bg-amber-500 animate-pulse active:scale-95' : 'bg-amber-100 border-2 border-amber-400 text-amber-800 hover:bg-amber-200 active:scale-95')}`}
+                  >
+                    {isStirring ? '🌀 섞는 중...' : '🪄 용액 젓기'}
+                  </button>
+                </div>
+                
+                <div className="text-xs md:text-sm font-semibold text-gray-700 flex items-center justify-between md:justify-start gap-2 bg-white/60 p-2 rounded border border-gray-300 w-full md:w-max">
+                  <span className="font-bold whitespace-nowrap">온도 조절 수조:</span>
+                  <input type="range" min="0" max="100" step="5" value={bathTemp} onChange={e => setBathTemp(Number(e.target.value))} className="flex-1 md:w-32 cursor-pointer accent-blue-600" />
+                  <span className="text-blue-700 font-bold whitespace-nowrap">{bathTemp}°C</span>
+                </div>
+                
+                <div className="flex flex-col gap-2 md:gap-3 bg-white/95 p-2.5 md:p-3.5 rounded-xl shadow-lg border-2 border-indigo-200 mt-1 w-full md:min-w-[340px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs md:text-sm font-bold text-gray-800 flex items-center gap-1 md:gap-2">
+                      <div className="w-2.5 h-2.5 md:w-3 md:h-3 rounded-full bg-[#2563eb] shadow-inner"></div>
+                      <span className="w-[65px] md:w-[85px] inline-block">질산 칼륨:</span> 
+                      <span className="text-blue-700 w-8 md:w-12 text-right">{beaker.kAdded.toFixed(1)}g</span>
+                      <span className="text-[10px] md:text-xs text-gray-500 font-medium">(녹음: {beaker.kDissolved.toFixed(1)}g)</span>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      <button onClick={() => addReagent('potassium', 1)} className="px-2 md:px-3 py-1 bg-blue-50 border border-blue-300 text-blue-700 rounded-lg shadow-sm hover:bg-blue-100 active:bg-blue-200 transition-colors font-black text-[10px] md:text-xs">+1g</button>
+                      <button onClick={() => addReagent('potassium', 10)} className="px-2 md:px-3 py-1 bg-blue-500 border border-blue-600 text-white rounded-lg shadow-sm hover:bg-blue-600 active:bg-blue-700 transition-colors font-black text-[10px] md:text-xs">+10g</button>
+                    </div>
+                  </div>
+                  
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs md:text-sm font-bold text-gray-800 flex items-center gap-1 md:gap-2">
+                      <div className="w-2.5 h-2.5 md:w-3 md:h-3 rounded-full bg-[#22c55e] shadow-inner"></div>
+                      <span className="w-[65px] md:w-[85px] inline-block">염화 나트륨:</span> 
+                      <span className="text-emerald-600 w-8 md:w-12 text-right">{beaker.nAdded.toFixed(1)}g</span>
+                      <span className="text-[10px] md:text-xs text-gray-500 font-medium">(녹음: {beaker.nDissolved.toFixed(1)}g)</span>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      <button onClick={() => addReagent('sodium', 1)} className="px-2 md:px-3 py-1 bg-emerald-50 border border-emerald-300 text-emerald-700 rounded-lg shadow-sm hover:bg-emerald-100 active:bg-emerald-200 transition-colors font-black text-[10px] md:text-xs">+1g</button>
+                      <button onClick={() => addReagent('sodium', 10)} className="px-2 md:px-3 py-1 bg-emerald-500 border border-emerald-600 text-white rounded-lg shadow-sm hover:bg-emerald-600 active:bg-emerald-700 transition-colors font-black text-[10px] md:text-xs">+10g</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="flex flex-col gap-2 items-stretch md:items-end w-full md:w-auto mt-2 md:mt-0">
+                <button onClick={() => setShowTeacherGuide(true)} className="w-full md:w-auto text-xs md:text-sm bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold px-4 py-2 md:py-1.5 rounded-lg shadow-sm hover:bg-indigo-100 transition">
+                  ⚙️ 교사용 연동 가이드
+                </button>
+                <div className="flex gap-2 w-full md:w-auto">
+                  <button onClick={() => setShowGraph(!showGraph)} className="flex-1 md:flex-none text-xs md:text-sm bg-white border-2 border-gray-400 text-gray-800 px-2 md:px-4 py-2 rounded-lg font-bold shadow hover:bg-gray-100 transition">
+                    {showGraph ? '용해도 그래프 끄기' : '용해도 그래프 보기'}
+                  </button>
+                  <button onClick={() => setModal({isOpen: true, type: 'instructions', message: ''})} className="flex-1 md:flex-none text-xs md:text-sm bg-white border-2 border-gray-400 text-gray-800 px-2 md:px-4 py-2 rounded-lg font-bold shadow hover:bg-gray-100 transition">
+                    실험 안내
+                  </button>
+                </div>
+                <button onClick={resetSimulation} className="w-full md:w-auto text-xs md:text-sm bg-red-600 text-white px-4 py-2 rounded-lg font-bold shadow hover:bg-red-700 transition">
+                  처음부터 다시 하기
+                </button>
+              </div>
+            </div>
+
+            <div className="relative w-full max-w-[900px] aspect-[16/9.2] bg-[#dce3e8] rounded-xl shadow-xl border border-gray-300 overflow-hidden shrink-0 mt-2">
+              <svg ref={svgRef} viewBox="0 0 900 520" className="w-full h-full touch-none"
+                   onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={handlePointerUp}>
+                
+                <defs>
+                  <linearGradient id="glassShine" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="rgba(255,255,255,0.7)"/>
+                    <stop offset="20%" stopColor="rgba(255,255,255,0.1)"/>
+                    <stop offset="80%" stopColor="rgba(255,255,255,0)"/>
+                    <stop offset="100%" stopColor="rgba(255,255,255,0.3)"/>
+                  </linearGradient>
+                  <filter id="shadow">
+                    <feDropShadow dx="2" dy="5" stdDeviation="4" floodColor="#000000" floodOpacity="0.2"/>
+                  </filter>
+                  <clipPath id="beakerClip">
+                    <path d="M 5,15 L 5,115 Q 5,120 10,120 L 70,120 Q 75,120 75,115 L 75,15 Z" />
+                  </clipPath>
+                </defs>
+
+                <rect x="15" y="140" width="110" height="320" fill="none" stroke="#64748b" strokeWidth="3" />
+                <text x="70" y="130" textAnchor="middle" fontSize="16" fontWeight="bold" fill="#334155">실험 시약</text>
+
+                <text x="470" y="490" textAnchor="middle" fontSize="15" fontWeight="bold" fill="#334155">온도 조절 수조</text>
+                <rect x="330" y="380" width="240" height="90" fill={bathColor} stroke={bathStroke} strokeWidth="3" className="transition-colors duration-500" />
+                
+                {bathTemp < 20 && (
+                  <g fill="rgba(255,255,255,0.8)" transform="translate(20, 10)">
+                    <rect x="350" y="420" width="20" height="20" transform="rotate(15 360 430)" />
+                    <rect x="390" y="400" width="18" height="18" transform="rotate(-10 399 409)" />
+                    <rect x="420" y="430" width="22" height="22" transform="rotate(45 431 441)" />
+                    <rect x="460" y="390" width="25" height="25" transform="rotate(20 472 402)" />
+                    <rect x="470" y="420" width="20" height="20" transform="rotate(-15 480 430)" />
+                    <rect x="500" y="440" width="24" height="24" transform="rotate(30 512 452)" />
+                    <rect x="530" y="410" width="18" height="18" transform="rotate(-25 539 419)" />
+                  </g>
+                )}
+
+                {!isPouring && !isCooling && !isFiltered && (
+                  <g transform="translate(410, 340)" opacity="0.4">
+                     <path d="M 5,15 L 5,115 Q 5,120 15,120 L 65,120 Q 75,120 75,115 L 75,15" fill="rgba(34, 197, 94, 0.1)" stroke="#3b82f6" strokeWidth="4" strokeDasharray="6 6" className="transition-all duration-300"/>
+                     <text x="40" y="70" textAnchor="middle" fill="#1e40af" fontWeight="bold" fontSize="14">비커 냉각</text>
+                  </g>
+                )}
+
+                {!isPouring && !isFiltered && (
+                  <g transform="translate(600, 80)" pointerEvents="none">
+                    <rect x="0" y="0" width="220" height="160" fill={dropZone === 'funnel' ? "rgba(59, 130, 246, 0.2)" : "rgba(59, 130, 246, 0.05)"} stroke="#3b82f6" strokeWidth={dropZone === 'funnel' ? "4" : "2"} strokeDasharray="8 8" rx="12" className="transition-all duration-300" />
+                    <text x="110" y="70" textAnchor="middle" fill="#1e3a8a" fontWeight="bold" fontSize="18">여과하기</text>
+                    <text x="110" y="95" textAnchor="middle" fill="#1e3a8a" fontWeight="bold" fontSize="14">(이곳으로 비커를 드래그)</text>
+                  </g>
+                )}
+
+                {isPouring && (
+                  <g className="pointer-events-none">
+                    <line x1="560" y1="160" x2="730" y2="240" stroke="#cbd5e1" strokeWidth="8" strokeLinecap="round" filter="url(#shadow)" />
+                    <line x1="560" y1="160" x2="730" y2="240" stroke="#f8fafc" strokeWidth="4" strokeLinecap="round" />
+                    
+                    <line x1="560" y1="165" x2="730" y2="240" stroke={waterColor} strokeWidth="6" strokeLinecap="round" opacity="0.9" className="animate-flow" />
+                    
+                    <path d="M 722,300 L 722,430" fill="none" stroke={waterColor} strokeWidth="6" strokeLinecap="round" opacity="0.9" className="animate-flow" />
+                  </g>
+                )}
+
+                <g transform="translate(680, 200)">
+                  <rect x="130" y="265" width="80" height="15" rx="4" fill="#64748b" />
+                  <rect x="165" y="-30" width="10" height="295" fill="#94a3b8" />
+                  <rect x="10" y="40" width="160" height="10" fill="#475569" rx="5" />
+                  
+                  <g transform="translate(35, 130)">
+                    <rect x="5" y={115 - (filtrate.amount * 0.9)} width="70" height={filtrate.amount * 0.9} fill={waterColor} opacity="0.9" />
+                    <path d="M 5,15 L 5,115 Q 5,120 15,120 L 65,120 Q 75,120 75,115 L 75,15" fill="none" stroke="#94a3b8" strokeWidth="4" strokeLinecap="round" />
+                    <path d="M 5,15 Q -2,10 -3,5 Q 2,8 5,15 Z" fill="#94a3b8" />
+                    <path d="M 8,15 L 8,115 Q 8,118 15,118 L 65,118 Q 72,118 72,115 L 72,15" fill="none" stroke="url(#glassShine)" strokeWidth="6" pointerEvents="none" />
+                  </g>
+
+                  <path d="M 0,40 L 100,40 L 60,110 L 60,180 L 40,200 L 40,110 Z" fill="rgba(255,255,255,0.4)" stroke="#94a3b8" strokeWidth="4" strokeLinejoin="round" />
+                  
+                  <path d="M 10,40 L 90,40 L 50,105 Z" fill="#f8fafc" stroke="#e2e8f0" strokeWidth="2" /> 
+                  <path d="M 50,105 L 30,40" stroke="#cbd5e1" strokeWidth="2" fill="none" /> 
+                  <path d="M 10,40 Q 50,50 90,40" fill="none" stroke="#cbd5e1" strokeWidth="2" /> 
+                  
+                  {filterPaper.kSolid > 0 && <circle cx="48" cy="95" r={Math.min(filterPaper.kSolid*0.3, 10)} fill="#ffffff" stroke="#cbd5e1" />}
+                  {filterPaper.nSolid > 0 && <circle cx="52" cy="100" r={Math.min(filterPaper.nSolid*0.3, 10)} fill="#7dd3fc" />}
+                </g>
+
+                {['bottleK', 'bottleN'].includes(dragState.item) && !isFiltered && (
+                  <g transform={`translate(${beaker.x + 40}, ${beaker.y - 20})`} pointerEvents="none">
+                    <circle cx="0" cy="0" r="30" fill={dropZone === 'beaker' ? "rgba(34, 197, 94, 0.3)" : "rgba(255, 255, 255, 0.5)"} stroke={dropZone === 'beaker' ? "#22c55e" : "#94a3b8"} strokeWidth="3" strokeDasharray="4 4" />
+                    <text x="0" y="5" textAnchor="middle" fontSize="12" fontWeight="bold" fill={dropZone === 'beaker' ? "#15803d" : "#64748b"}>투입</text>
+                  </g>
+                )}
+
+                {!isFiltered && (
+                  <g transform={`translate(${beaker.x}, ${beaker.y}) rotate(${beaker.rot})`} 
+                     onPointerDown={(e) => handlePointerDown(e, 'beaker')}
+                     className={`cursor-grab active:cursor-grabbing pointer-events-auto ${dragState.item === 'beaker' ? '' : 'transition-transform duration-200'}`}>
+                    <rect x="-10" y="-10" width="100" height="150" fill="transparent" />
+                    
+                    {isStirring && (
+                      <g className="stirring" transform="translate(35, -20)">
+                        <rect x="0" y="0" width="10" height="140" rx="5" fill="#f8fafc" stroke="#94a3b8" strokeWidth="2" filter="url(#shadow)" />
+                      </g>
+                    )}
+
+                    <g clipPath="url(#beakerClip)">
+                      {(!isPouring || beaker.kDissolved > 0 || beaker.nDissolved > 0 || temp > 0) && (
+                        <rect x="5" y="25" width="70" height="90" fill={waterColor} opacity="0.9" />
+                      )}
+                      {totalSolid > 0 && (
+                        <g>
+                          {potassiumParticles.slice(0, Math.min(Math.ceil(kSolidAmount * 2), potassiumParticles.length)).map((p, i) => (
+                            <circle key={`k-${i}`} cx={p.x} cy={p.y} r={p.r} fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.5" />
+                          ))}
+                          {sodiumParticles.slice(0, Math.min(Math.ceil(nSolidAmount * 2), sodiumParticles.length)).map((p, i) => (
+                            <circle key={`n-${i}`} cx={p.x} cy={p.y} r={p.r} fill="#7dd3fc" />
+                          ))}
+                        </g>
+                      )}
+                    </g>
+
+                    <path d="M 5,15 L 5,115 Q 5,120 15,120 L 65,120 Q 75,120 75,115 L 75,15" fill="none" stroke="#94a3b8" strokeWidth="4" strokeLinecap="round" filter="url(#shadow)" />
+                    <path d="M 5,15 Q -2,10 -3,5 Q 2,8 5,15 Z" fill="#94a3b8" />
+                    <path d="M 8,15 L 8,115 Q 8,118 15,118 L 65,118 Q 72,118 72,115 L 72,15" fill="none" stroke="url(#glassShine)" strokeWidth="6" pointerEvents="none" />
+                  </g>
+                )}
+
+                <g transform={`translate(${dragState.item === 'bottleK' ? dragState.x : 55}, ${dragState.item === 'bottleK' ? dragState.y : 180}) rotate(${dragState.item === 'bottleK' && dropZone === 'beaker' ? -100 : 0})`} 
+                   onPointerDown={(e) => handlePointerDown(e, 'bottleK')}
+                   className={`cursor-grab active:cursor-grabbing pointer-events-auto ${dragState.item === 'bottleK' ? '' : 'transition-transform duration-200'}`}>
+                  <rect x="-18" y="-12" width="36" height="42" rx="5" fill="#cbd5e1" opacity="0.6" transform="translate(3,3)" />
+                  <rect x="-18" y="-12" width="36" height="42" rx="5" fill="rgba(255,255,255,0.95)" stroke="#64748b" strokeWidth="2" />
+                  <path d="M -10,-12 L -10,-22 L 10,-22 L 10,-12 Z" fill="rgba(255,255,255,0.95)" stroke="#64748b" strokeWidth="2" />
+                  <rect x="-12" y="-28" width="24" height="10" rx="2" fill="#3b82f6" stroke="#1e3a8a" strokeWidth="1" />
+                  <rect x="-14" y="-3" width="28" height="20" rx="2" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1" />
+                  <text x="0" y="10" textAnchor="middle" fontSize="11" fontWeight="bold" fill="#334155">KNO₃</text>
+                </g>
+
+                <g transform={`translate(${dragState.item === 'bottleN' ? dragState.x : 55}, ${dragState.item === 'bottleN' ? dragState.y : 300}) rotate(${dragState.item === 'bottleN' && dropZone === 'beaker' ? -100 : 0})`} 
+                   onPointerDown={(e) => handlePointerDown(e, 'bottleN')}
+                   className={`cursor-grab active:cursor-grabbing pointer-events-auto ${dragState.item === 'bottleN' ? '' : 'transition-transform duration-200'}`}>
+                  <rect x="-18" y="-12" width="36" height="42" rx="5" fill="#cbd5e1" opacity="0.6" transform="translate(3,3)" />
+                  <rect x="-18" y="-12" width="36" height="42" rx="5" fill="rgba(255,255,255,0.95)" stroke="#64748b" strokeWidth="2" />
+                  <path d="M -10,-12 L -10,-22 L 10,-22 L 10,-12 Z" fill="rgba(255,255,255,0.95)" stroke="#64748b" strokeWidth="2" />
+                  <rect x="-12" y="-28" width="24" height="10" rx="2" fill="#10b981" stroke="#064e3b" strokeWidth="1" />
+                  <rect x="-14" y="-3" width="28" height="20" rx="2" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1" />
+                  <text x="0" y="10" textAnchor="middle" fontSize="11" fontWeight="bold" fill="#334155">NaCl</text>
+                </g>
+
+              </svg>
+
+              {/* --- 용해도 곡선 --- */}
+              {showGraph && <SolubilityChart temp={temp} kAdded={beaker.kAdded} nAdded={beaker.nAdded} isFaded={dragState.item === 'beaker' || isPouring} />}
+            </div>
+
+            {/* --- 팝업 모달들 --- */}
+            
+            {showTeacherGuide && (
+              <div className="fixed inset-0 bg-gray-900/70 flex items-center justify-center z-[100] p-4 sm:p-6">
+                <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg flex flex-col max-h-[85vh] overflow-hidden animate-fade-in-up border-4 border-indigo-300">
+                  <div className="bg-indigo-50 p-4 border-b border-indigo-100 flex justify-between items-center shrink-0">
+                    <h2 className="text-lg font-bold text-indigo-900">👨‍🏫 교사용 구글 시트 연동 가이드</h2>
+                    <button onClick={() => setShowTeacherGuide(false)} className="text-gray-500 hover:text-gray-800 text-2xl font-bold leading-none">&times;</button>
+                  </div>
+                  <div className="p-5 overflow-y-auto flex-1 min-h-0 text-sm text-gray-700 space-y-3 leading-relaxed">
+                    <p className="bg-yellow-50 p-2 rounded text-yellow-800 text-xs font-semibold mb-3">
+                      💡 학급별 학생 데이터를 교사 본인의 구글 드라이브로 수합하기 위해 아래의 고유 웹 앱 URL 설정이 필요합니다.
+                    </p>
+                    <ol className="list-decimal pl-5 space-y-2">
+                      <li>구글 드라이브 새 스프레드시트 생성 후 <span className="font-semibold bg-gray-100 px-1 rounded">확장 프로그램 &gt; Apps Script</span> 접속</li>
+                      <li>아래 코드를 복사하여 기존 코드를 지우고 붙여넣습니다.</li>
+                      <pre className="bg-slate-800 text-green-400 p-3 rounded-lg text-[11px] overflow-x-auto shadow-inner select-all">
+{`function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var data = JSON.parse(e.postData.contents);
+  sheet.appendRow([
+    new Date(), 
+    data.studentName, 
+    data.kSolid, data.nSolid, 
+    data.kFiltrate, data.nFiltrate, 
+    data.quizScore + " / 3",
+    data.reflection
+  ]);
+  return ContentService.createTextOutput("Success").setMimeType(ContentService.MimeType.TEXT);
+}`}
+                      </pre>
+                      <li>우측 상단 <span className="font-semibold bg-gray-100 px-1 rounded">배포 &gt; 새 배포</span> 클릭 (웹 앱, 모든 사용자 권한)</li>
+                      <li>생성된 <b>'웹 앱 URL'</b>을 복사하여 아래에 붙여넣습니다.</li>
+                    </ol>
+                    <div className="mt-4 pt-4 border-t">
+                      <label className="block text-xs font-bold text-gray-600 mb-1">앱 스크립트 웹 앱 URL 입력:</label>
+                      <input type="text" placeholder="https://script.google.com/macros/s/..." value={sheetUrl} onChange={e => setSheetUrl(e.target.value)}
+                             className="w-full p-2 border-2 border-indigo-200 rounded-lg focus:outline-none focus:border-indigo-500 text-xs" />
+                    </div>
+                  </div>
+                  <div className="p-4 bg-gray-50 border-t flex justify-end shrink-0">
+                    <button onClick={() => setShowTeacherGuide(false)} className="bg-indigo-600 text-white px-6 py-2 rounded-lg font-bold hover:bg-indigo-700 shadow-md">설정 완료 / 닫기</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {modal.isOpen && modal.type === 'alert' && (
+              <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center z-[110] p-4">
+                <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl max-w-sm w-full text-center border-4 border-red-400 animate-fade-in-up">
+                  <h2 className="text-2xl font-extrabold text-red-600 mb-4">⚠️ 알림</h2>
+                  <p className="text-gray-700 font-bold mb-6 whitespace-pre-line">{modal.message}</p>
+                  <button onClick={() => setModal({ isOpen: false, type: '', message: '' })} className="bg-gray-200 text-gray-800 px-6 py-2.5 rounded-xl font-bold shadow-md hover:bg-gray-300 transition w-full">확인</button>
+                </div>
+              </div>
+            )}
+
+            {modal.isOpen && modal.type === 'success' && (
+              <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center z-[110] p-4">
+                <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl max-w-sm w-full text-center border-4 border-green-400 animate-fade-in-up">
+                  <h2 className="text-2xl font-extrabold text-green-600 mb-4">✅ 제출 완료</h2>
+                  <p className="text-gray-700 font-bold mb-6 whitespace-pre-line">{modal.message}</p>
+                  <button onClick={() => setModal({ isOpen: false, type: '', message: '' })} className="bg-green-600 text-white px-6 py-2.5 rounded-xl font-bold shadow-md hover:bg-green-700 transition w-full">확인 (닫기)</button>
+                </div>
+              </div>
+            )}
+
+            {modal.isOpen && modal.type === 'coolingComplete' && (
+              <div className="fixed inset-0 bg-gray-900/40 flex items-center justify-center z-[100] p-4">
+                <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl w-max text-center border-2 border-gray-300 animate-fade-in-up">
+                  <h2 className="text-xl sm:text-2xl font-extrabold text-gray-800 mb-2">
+                    냉각이 완료되었습니다. (현재 온도: {temp.toFixed(0)}°C)
+                  </h2>
+                  <p className="text-lg text-gray-800 font-bold mb-6">결정 석출을 확인한 후 우측 깔때기 위로 옮기세요.</p>
+                  <button onClick={() => setModal({ isOpen: false, type: '', message: '' })} className="bg-white border-2 border-gray-400 text-gray-800 px-8 py-2 rounded-xl font-bold shadow-sm hover:bg-gray-100 transition">확인</button>
+                </div>
+              </div>
+            )}
+
+            {modal.isOpen && modal.type === 'instructions' && (
+              <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
+                <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl max-w-lg w-full text-left border-4 border-gray-300 animate-fade-in-up">
+                  <h2 className="text-2xl font-extrabold text-indigo-700 mb-4 flex items-center gap-2">🧪 높은 자유도의 실험실</h2>
+                  <ul className="list-disc pl-5 space-y-3 text-base sm:text-lg font-bold text-gray-800 break-keep">
+                    <li><span className="text-blue-600">시약 투입:</span> 좌측의 <span className="underline">시약병을 비커로 드래그</span>하여 원하는 약품을 투입합니다.</li>
+                    <li><span className="text-blue-600">용해 (섞기):</span> <span className="underline">[🪄 용액 젓기] 버튼</span>을 누르면 자동으로 용액을 저어줍니다.</li>
+                    <li><span className="text-blue-600">온도 조절 수조:</span> <span className="underline">0도부터 100도까지</span> 수조 온도를 설정하고, 비커를 넣어 끓이거나 식힐 수 있습니다.</li>
+                    <li><span className="text-blue-600">여과:</span> 결정을 석출한 후 우측 깔때기 위에 놓아 용액과 고체를 분리해 보세요!</li>
+                  </ul>
+                  <div className="mt-6 flex justify-end gap-3">
+                    <button onClick={() => setModal({ isOpen: false, type: '', message: '' })} className="bg-indigo-600 text-white px-6 py-2 rounded-lg font-bold shadow-md hover:bg-indigo-700 transition">확인 (닫기)</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {modal.isOpen && modal.type === 'result' && (
+              <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
+                <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl max-w-md w-full text-center border-4 border-gray-300 animate-fade-in-up">
+                  <h2 className="text-2xl font-extrabold text-gray-800 mb-2">✅ 여과 완료</h2>
+                  <p className="text-gray-600 mb-6 font-semibold">거름종이와 여과액의 결과를 확인하세요.</p>
+                  
+                  <div className="bg-gray-100 p-4 rounded-xl mb-6 text-left shadow-inner">
+                    <h3 className="font-bold text-gray-700 mb-2 border-b border-gray-300 pb-1">거름종이 위의 고체</h3>
+                    <p className="text-lg font-bold text-gray-800 flex justify-between">
+                      <span>질산 칼륨: <span className="text-gray-500 text-sm">(흰색)</span></span> 
+                      <span className="text-indigo-600">{filterPaper.kSolid.toFixed(1)}g</span>
+                    </p>
+                    <p className="text-lg font-bold text-gray-800 flex justify-between">
+                      <span>염화 나트륨: <span className="text-sky-500 text-sm">(하늘색)</span></span> 
+                      <span className="text-indigo-600">{filterPaper.nSolid.toFixed(1)}g</span>
+                    </p>
+                    <h3 className="font-bold text-gray-700 mt-4 mb-2 border-b border-gray-300 pb-1">여과액 속 용질</h3>
+                    <p className="text-lg font-bold text-gray-800 flex justify-between">
+                      <span>질산 칼륨:</span> <span className="text-emerald-600">{filtrate.kDissolved.toFixed(1)}g</span>
+                    </p>
+                    <p className="text-lg font-bold text-gray-800 flex justify-between">
+                      <span>염화 나트륨:</span> <span className="text-emerald-600">{filtrate.nDissolved.toFixed(1)}g</span>
+                    </p>
+                  </div>
+                  
+                  <div className="flex flex-col gap-3">
+                    <button onClick={startQuiz} className="bg-indigo-600 text-white px-4 py-3 rounded-xl font-bold text-lg shadow-md hover:bg-indigo-700 transition w-full">OX 퀴즈 풀기</button>
+                    <button onClick={resetSimulation} className="bg-gray-200 text-gray-700 px-4 py-2 rounded-xl font-bold shadow-md hover:bg-gray-300 transition w-full">다시 실험하기</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {modal.isOpen && modal.type === 'quizComplete' && (
+              <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
+                <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl max-w-md w-full text-center border-4 border-indigo-500 animate-fade-in-up">
+                  <h2 className="text-3xl font-extrabold text-indigo-700 mb-4">🎉 퀴즈 완료</h2>
+                  <p className="text-xl text-gray-800 mb-8 font-bold break-keep">총 3문제 중 <span className="text-3xl text-red-600">{quizState.score}</span>문제를 맞혔습니다.</p>
+                  
+                  <div className="flex flex-col gap-3">
+                    <button onClick={() => { setModal({isOpen: false, type: '', message: ''}); setShowSubmitForm(true); }} className="bg-indigo-600 text-white px-4 py-3 rounded-xl font-bold text-lg shadow-md hover:bg-indigo-700 transition w-full">결과 제출하기</button>
+                    <button onClick={resetSimulation} className="bg-gray-200 text-gray-700 px-4 py-2 rounded-xl font-bold shadow-md hover:bg-gray-300 transition w-full">다시 실험하기</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* --- 퀴즈 UI --- */}
+            {quizState.active && (
+              <div className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
+                <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl max-w-2xl w-full border-4 border-indigo-500 animate-fade-in-up">
+                  <div className="flex justify-between items-center mb-6">
+                    <h2 className="text-2xl font-extrabold text-indigo-700">OX 퀴즈 ({quizState.currentIndex + 1}/3)</h2>
+                    <span className="bg-indigo-100 text-indigo-800 px-3 py-1 rounded-full font-bold">점수: {quizState.score}</span>
+                  </div>
+                  
+                  <div className="bg-gray-50 p-6 rounded-xl border border-gray-200 mb-6 shadow-inner min-h-[120px] flex items-center justify-center">
+                    <p className="text-xl font-bold text-gray-800 text-center break-keep leading-relaxed">
+                      {quizState.questions[quizState.currentIndex].q}
+                    </p>
+                  </div>
+                  
+                  {!quizState.showExplanation ? (
+                    <div className="flex gap-4">
+                      <button onClick={() => handleQuizAnswer("O")} className="flex-1 bg-blue-500 text-white text-5xl font-extrabold py-8 rounded-xl shadow-lg hover:bg-blue-600 transition hover:-translate-y-1 active:translate-y-0">O</button>
+                      <button onClick={() => handleQuizAnswer("X")} className="flex-1 bg-red-500 text-white text-5xl font-extrabold py-8 rounded-xl shadow-lg hover:bg-red-600 transition hover:-translate-y-1 active:translate-y-0">X</button>
+                    </div>
+                  ) : (
+                    <div className="animate-fade-in-up">
+                      <div className={`p-4 rounded-xl mb-6 font-bold text-lg text-center \${quizState.lastAnsweredCorrect ? 'bg-green-100 text-green-800 border-2 border-green-300' : 'bg-red-100 text-red-800 border-2 border-red-300'}`}>
+                        {quizState.lastAnsweredCorrect ? '정답입니다! 🎉' : '틀렸습니다! 🥲'}
+                      </div>
+                      <div className="bg-indigo-50 p-5 rounded-xl border border-indigo-100 mb-6">
+                        <p className="font-bold text-indigo-900 mb-1">💡 해설</p>
+                        <p className="text-indigo-800 text-lg">{quizState.questions[quizState.currentIndex].exp}</p>
+                      </div>
+                      <button onClick={handleNextQuestion} className="w-full bg-indigo-600 text-white py-4 rounded-xl font-bold text-xl shadow-md hover:bg-indigo-700 transition">
+                        {quizState.currentIndex < 2 ? '다음 문제' : '결과 보기'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* --- 결과 제출 UI --- */}
+            {showSubmitForm && (
+              <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
+                <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl max-w-md w-full text-center border-4 border-indigo-500 animate-fade-in-up">
+                  <h2 className="text-2xl font-extrabold text-indigo-700 mb-4">📄 결과 제출</h2>
+                  <p className="text-gray-600 mb-4 font-semibold">이름과 실험을 통해 알게 된 점을 적어주세요.</p>
+                  
+                  <input type="text" value={studentName} onChange={(e) => setStudentName(e.target.value)} placeholder="학번과 이름 (예: 2101 홍길동)" className="w-full p-3 border-2 border-gray-300 rounded-xl mb-3 text-lg font-bold focus:border-indigo-500 focus:outline-none" />
+                  
+                  <textarea value={reflection} onChange={(e) => setReflection(e.target.value)} placeholder="실험을 통해 알게 된 점을 적어보세요. (힌트: 비커를 얼음물에 넣고 식히면 어떤 일이 일어나나? 소금은 얼음물에서도 가루로 나오지 않고 물에 계속 녹아있는 이유는? )" className="w-full p-3 border-2 border-gray-300 rounded-xl mb-6 text-base font-medium focus:border-indigo-500 focus:outline-none resize-none h-24" />
+                  
+                  <div className="flex gap-3">
+                    <button onClick={handleSubmitResults} disabled={isSubmitting} className={`flex-1 bg-indigo-600 text-white px-4 py-3 rounded-xl font-bold text-lg shadow-md transition \${isSubmitting ? 'opacity-50 cursor-not-allowed' : 'hover:bg-indigo-700'}`}>
+                      {isSubmitting ? '제출 중...' : '제출하기'}
+                    </button>
+                    <button onClick={() => setShowSubmitForm(false)} className="bg-gray-200 text-gray-700 px-4 py-3 rounded-xl font-bold shadow-md hover:bg-gray-300 transition">취소</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+          </div>
+        </>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
